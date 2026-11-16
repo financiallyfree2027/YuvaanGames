@@ -107,7 +107,9 @@ svg{display:block}
 .numcard.b{min-width:56px;height:60px;font-size:38px;border-radius:18px;background:var(--sun)}
 .numcard.q{display:flex;gap:8px;align-items:center}
 .numcard.q i{width:26px;height:30px;border-radius:8px;background:var(--sun);border:3px solid var(--ink);animation:pulse 1s ease-in-out infinite}
-.pips{display:flex;flex-wrap:wrap;gap:2px;max-width:208px;align-content:center}
+.plus{font-size:44px;font-weight:800;line-height:1;color:var(--ink)}
+.bside{display:flex;align-items:center;gap:8px;min-width:0}
+.pips{display:flex;flex-wrap:wrap;gap:2px;max-width:150px;align-content:center}
 .pips.dots{max-width:132px;gap:4px}
 .pip{width:32px;height:24px}
 .pip path{fill:none;stroke:var(--ink);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:3 4;opacity:.7}
@@ -358,19 +360,23 @@ var state={
   settings:{order:'little',dir:'down',mirror:true,reps:5,sound:true,unlockAll:false},
   stages:{}, screen:'home', sessionStars:0, play:null
 };
+/* Yuvaan has finished stages 1 to 13: they count as done, play continues from 14 */
+var DONE_UPTO=13;
+function markDone(){for(var i=0;i<DONE_UPTO&&i<STAGES.length;i++){var r=recOf(STAGES[i].id);if(!r.cleared){r.cleared=true;r.stars=0;}}}
 function load(){
   try{
-    var raw=window.localStorage.getItem(KEY); if(!raw)return;
+    var raw=window.localStorage.getItem(KEY); if(!raw){markDone();return;}
     var d=JSON.parse(raw);
     if(d&&d.settings){for(var k in state.settings){if(d.settings[k]!==undefined)state.settings[k]=d.settings[k];}}
     if(d&&d.stages&&typeof d.stages==='object')state.stages=d.stages;
     /* v5: left hand, tip-to-base numbering, shorter stage list. Stage ids and section numbers changed, so older progress and layout settings are replaced once. */
-    if(d&&d.v!==5){state.stages={};state.settings.order='little';state.settings.dir='down';state.settings.mirror=true;state.settings.reps=5;state.settings.unlockAll=false;}
+    if(d&&!(d.v>=5)){state.stages={};state.settings.order='little';state.settings.dir='down';state.settings.mirror=true;state.settings.reps=5;state.settings.unlockAll=false;}
+    if(!d||d.v!==6)markDone();
     if([5,10,20].indexOf(state.settings.reps)<0)state.settings.reps=10;
-  }catch(e){}
+  }catch(e){markDone();}
 }
 function save(){
-  try{window.localStorage.setItem(KEY,JSON.stringify({v:5,settings:state.settings,stages:state.stages}));}catch(e){}
+  try{window.localStorage.setItem(KEY,JSON.stringify({v:6,settings:state.settings,stages:state.stages}));}catch(e){}
 }
 function recOf(id){
   var r=state.stages[id];
@@ -590,12 +596,12 @@ function renderPrompt(){
     case 'NAME': h='<div class="numcard q"><i></i><span>?</span></div>';break;
     case 'HOP_WATCH':
     case 'HOP':
-      h='<div class="numcard" id="card">'+q.a+'</div><div class="pips" id="pips"></div>';
+      h='<div class="numcard" id="card">'+q.a+'</div><div class="plus" aria-hidden="true">+</div><div class="bside"><div class="numcard b">'+q.b+'</div><div class="pips" id="pips"></div></div>';
       if(p.hopVoice==='off')h+='<div class="mouth">'+IC.mouth+'</div>';
       break;
     case 'COUNT_ON':
       if(q.head)h+='<div class="head"><div class="face">'+FACE+'</div><div class="bubble" id="bub">'+q.a+'</div></div>';
-      h+='<div class="numcard b" id="card">'+q.b+'</div><div class="pips dots" id="pips"></div>';
+      h+=(q.head?'<div class="plus" aria-hidden="true">+</div>':'')+'<div class="bside"><div class="numcard b" id="card">'+q.b+'</div><div class="pips dots" id="pips"></div></div>';
       if(p.countVoice==='off')h+='<div class="mouth">'+IC.mouth+'</div>';
       break;
   }
@@ -750,12 +756,12 @@ function ask(item,demoFirst){
     case 'HOP':
       q.a=item[0];q.b=item[1];q.c=q.a+q.b;q.hops=0;
       setLabels(hopLabels(p.labels,q));
-      q.prompt=function(){return q.a+' and '+q.b+' more.'+(p.hopVoice==='off'?' You count.':'');};
+      q.prompt=function(){return q.a+' plus '+q.b+'.'+(p.hopVoice==='off'?' You count.':'');};
       break;
     case 'COUNT_ON':
       q.a=item[0];q.b=item[1];q.head=!!(p.head&&q.a!==null);q.c=q.head?q.a+q.b:q.b;q.count=0;q.step='taps';
       setLabels([]);
-      q.prompt=function(){return (q.head?q.a+' in your head. '+q.b+' more.':'Tap '+q.b+'.')+(p.countVoice==='off'?' You count.':'');};
+      q.prompt=function(){return (q.head?q.a+' in your head. Plus '+q.b+'.':'Tap '+q.b+'.')+(p.countVoice==='off'?' You count.':'');};
       break;
   }
   renderPrompt();
@@ -900,7 +906,7 @@ function watchIntro(then){
   frogAt(q.a);say(q.a+'.');
   later(function(){
     if(P.q!==q)return;
-    say('One more.');
+    say('Plus one.');
     hopSeq(q.a,q.b,false,function(){
       cls(q.c,'lit');
       later(function(){if(P.q!==q)return;say('Where is the frog?');P.busy=false;if(then)then();},900);
@@ -911,7 +917,7 @@ function watchTap(n){
   var q=state.play.q;
   if(n===q.c){
     cls(n,'lit',false);cls(n,'showme',false);cls(n,'correct');
-    complete(q.c+'. '+q.a+' and '+(q.b===1?'one':q.b)+' more is '+q.c+'.');
+    complete(q.c+'. '+q.a+' plus '+q.b+' is '+q.c+'.');
   }else wrongFlow(function(){wobble(n);},function(){cls(q.c,'lit',false);cls(q.c,'showme');});
 }
 /* shared: k hops from a section, one after another */
@@ -942,7 +948,7 @@ function demoHop(pulseLanding){
   later(function(){
     if(P.q!==q)return;
     hopSeq(q.a,q.b,true,function(){
-      cls(q.c,'lit');say(q.a+' and '+q.b+' more is '+q.c+'.');
+      cls(q.c,'lit');say(q.a+' plus '+q.b+' is '+q.c+'.');
       later(function(){
         if(P.q!==q)return;
         resetHop();if(pulseLanding)cls(q.c,'showme');
@@ -954,7 +960,7 @@ function demoHop(pulseLanding){
 function finishHop(){
   var q=state.play.q;
   clearCls('showme');cls(q.c,'visited',false);cls(q.c,'correct');showLabel(q.c);
-  complete(q.c+'. '+q.a+' and '+q.b+' more is '+q.c+'.');
+  complete(q.c+'. '+q.a+' plus '+q.b+' is '+q.c+'.');
 }
 function hopAnswer(){
   var P=state.play,q=P.q,p=P.def.params;
@@ -1015,7 +1021,7 @@ function demoCount(){
     if(i>0){cls(i,'lit',false);cls(i,'visited');}
     i++;
     if(i>q.b){
-      say(q.head?q.a+' and '+q.b+' more is '+q.c+'.':String(q.b)+'.');
+      say(q.head?q.a+' plus '+q.b+' is '+q.c+'.':String(q.b)+'.');
       later(function(){if(P.q!==q)return;resetCount();P.busy=false;},2200);
       return;
     }
@@ -1028,7 +1034,7 @@ function demoCount(){
 function finishCount(){
   var q=state.play.q;
   if(q.head)setBubble(q.c,true);
-  complete(q.head?q.a+' and '+q.b+' more is '+q.c+'.':q.b+'.');
+  complete(q.head?q.a+' plus '+q.b+' is '+q.c+'.':q.b+'.');
 }
 function countAnswer(){
   var P=state.play,q=P.q,p=P.def.params;
