@@ -103,3 +103,8 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:4px solid
 .help{min-height:46px;background:#fff8}
 .g-own .chip.on{display:none!important}.g-own .g-tray{top:418px}.g-own .chip{width:112px;height:62px;font-size:28px}.swap-group{gap:12px}
 .g-own .slot.swap{position:relative}.g-own .slot.swap:not(.cur){opacity:.92}.g-own .slot.cur{outline:4px solid #23402B;outline-offset:1px}.g-own .slot.cur:after{content:"";position:absolute;left:50%;margin-left:-12px;top:calc(100% + 14px);border:12px solid transparent;border-top:13px solid #23402B;border-bottom:0}
+.mic.on{box-shadow:0 7px 0 #1F5222,0 0 0 calc(8px + var(--lv,0px)) rgba(255,255,255,.6)}
+.duo{display:flex;gap:12px;justify-content:center;align-items:center}
+.vo{min-width:132px;min-height:58px;border-radius:20px;background:#fff;font-size:21px;display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 16px;box-shadow:0 4px 0 rgba(35,64,43,.25)}
+.vo svg{width:30px;height:30px;color:#2F7431}.vo.on{background:#2F7431;color:#fff}.vo.on svg{color:#fff;animation:nudge .6s infinite}
+.duo .said{display:flex;align-items:center;justify-content:center;gap:10px;min-height:62px;min-width:132px;font-size:22px;padding:6px 18px 8px;border-radius:32px}.duo .said svg{width:28px;height:28px}.re svg{color:#D8403A}

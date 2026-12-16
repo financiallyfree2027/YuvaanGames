@@ -8,6 +8,9 @@ One game, served by GitHub Pages from `index.html`. Player: age 5, learning to r
 - No lives lost, no timers. A letter that does not fit hops back; after two misses the box opens as a clue.
 - When he changes a sentence, show only the words that can replace the chosen yellow word.
 
+## Speaking step
+Minty says it, he taps the mic and says it, the game plays his own voice back, Minty says it again, then he taps Again or Next. Keep this order. His recording lives in memory only: never store or upload it. On phones only the recorder uses the microphone (speech recognition would fight for it); on desktop Chrome both run.
+
 ## Files
 - `index.html`: the built game (word list, drawings, dictionary and sound cue table are inside).
 - `audio/<voice>-<place>.mp3`: one sound file per place. `amy` (ElevenLabs, "Amy - Natural and Sweet") is the main voice; `bf_emma` and `af_heart` are free spares. `amy-more.mp3` holds 107 more notebook words.

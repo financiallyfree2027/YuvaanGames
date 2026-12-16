@@ -38,6 +38,30 @@ function webMic(){const R=window.SpeechRecognition||window.webkitSpeechRecogniti
   me.onerror=e=>{const x=new Error(e.error);if(/not-allowed|service-not-allowed/.test(e.error))x.code='not_granted';if(!begun||x.code)no(x)};me.onend=()=>{if(me===r){r=null;s({state:'idle',reason:'stopped'})}if(!begun)no(new Error('ended'))};
   try{me.start()}catch(e){no(e)}}),stop:async()=>{try{r&&r.stop()}catch(e){}}}}
 use('dictation').then(d=>{d=d||webMic();if(!d)return;mic=d;try{d.onPartial(e=>micCb&&micCb('part',e.text));d.onFinal(e=>micCb&&micCb('final',e.text));d.onState(e=>micCb&&micCb('state',e.state))}catch(e){mic=null}});
+/* his own voice: recorded in this page only, played back, then forgotten. Nothing is stored or sent */
+let canRec=!window.claude&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder),recNow=null;
+const PHONE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1),BOTH=!PHONE&&!!window.chrome;
+const sess=t=>{try{if(navigator.audioSession)navigator.audioSession.type=t}catch(e){}};
+async function record(max,level,open){const a=audio(),r=run;let st=null,live=true,stopNow=()=>{live=false};const me=recNow={stop:()=>stopNow()};
+ const free=()=>{if(st)st.getTracks().forEach(t=>t.stop());st=null;sess('playback');if(recNow===me)recNow=null};
+ sess('play-and-record');
+ try{st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){free();throw e}
+ if(!live||r!==run){free();return null}
+ open();
+ try{if(a.state!=='running')await a.resume()}catch(e){}
+ const type=['audio/webm;codecs=opus','audio/mp4','audio/webm'].find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}}),m=new MediaRecorder(st,type?{mimeType:type}:undefined),bits=[];
+ const src=a.createMediaStreamSource(st),an=a.createAnalyser();an.fftSize=1024;src.connect(an);const d=new Float32Array(1024);let spoke=0,quiet=0,floor=1,t0=performance.now();
+ const blob=await new Promise(ok=>{m.ondataavailable=e=>e.data&&e.data.size&&bits.push(e.data);m.onstop=()=>ok(new Blob(bits,{type:m.mimeType||type}));m.onerror=()=>ok(null);m.start();
+  const tick=setInterval(()=>{an.getFloatTimeDomainData(d);let s=0;for(const v of d)s+=v*v;s=Math.sqrt(s/d.length);const on=performance.now()-t0;if(on>120)floor=Math.min(floor,Math.max(s,.002));level(Math.min(1,s*9));
+   if(s>Math.max(.012,floor*3)){spoke++;quiet=0}else quiet+=60;if((spoke>2&&quiet>1100)||on>max||(spoke<3&&on>6500))end()},60);
+  const end=()=>{clearInterval(tick);if(m.state!=='inactive')setTimeout(()=>{try{m.stop()}catch(e){ok(null)}},80)};stopNow=end});
+ src.disconnect();free();if(r!==run||!blob||!blob.size)return null;
+ const raw=await blob.arrayBuffer();let b;try{b=await new Promise((y,n)=>{const p=a.decodeAudioData(raw,y,n);if(p&&p.catch)p.catch(n)})}catch(e){return null}
+ /* trim the quiet ends and lift a soft voice */
+ const x=b.getChannelData(0),w=Math.round(b.sampleRate*.02),L=[];let top=0;for(let i=0;i+w<=x.length;i+=w){let s=0;for(let j=i;j<i+w;j++){s+=x[j]*x[j];const q=Math.abs(x[j]);if(q>top)top=q}L.push(Math.sqrt(s/w))}
+ const pk=Math.max(0,...L);if(pk<.006||spoke<2)return null;const th=Math.max(.004,pk*.09);let i0=L.findIndex(v=>v>th),i1=L.length-1;while(i1>i0&&L[i1]<=th)i1--;i0=Math.max(0,i0-9)*w;i1=Math.min(x.length,(i1+14)*w);
+ const o=a.createBuffer(1,Math.max(1,i1-i0),b.sampleRate),y=o.getChannelData(0),k=Math.min(8,.9/top);for(let i=0;i<y.length;i++)y[i]=x[i0+i]*k;return o}
+async function playBuf(b){hush();const me=turn;audio();await new Promise(r=>{const n=ac.createBufferSource();n.buffer=b;n.connect(ac.destination);n.onended=r;node=n;n.start();setTimeout(r,b.duration*1000+500)});return me===turn}
 const SAME={bee:['be','b','bees'],eel:['eal','heel','eels'],feet:['feat','foot'],jeep:['jeeps'],ram:['ramm'],pug:['pugs'],ox:['oxe','oaks'],cash:['cache'],rod:['road'],mat:['matt'],top:['tops'],hen:['hens'],sheep:['sheeps'],seed:['seeds'],cub:['cubs'],pen:['pens'],jet:['jets']};
 const toks=t=>String(t).toLowerCase().replace(/[^a-z ]/g,' ').split(/ +/).filter(Boolean);
 function match(heard,want){const h=toks(heard),w=toks(want).filter((x,i,a)=>a.length===1||!/^(the|a|an|is|are|my|i)$/.test(x));if(!w.length)return 1;return w.filter(x=>h.includes(x)||(SAME[x]||[]).some(y=>h.includes(y))).length/w.length}
@@ -61,7 +85,7 @@ function fit(root){root.querySelectorAll('svg[data-w]').forEach(s=>{try{const b=
 /* ---------- screens ---------- */
 let view='start',at=0,live=[],timers=[],run=0;
 const later=(f,ms)=>timers.push(setTimeout(f,ms));
-function clear(cls,p){run++;hush();micCb=null;if(mic)try{Promise.resolve(mic.stop()).catch(()=>{})}catch(e){}live.forEach(l=>{try{l.destroy()}catch(e){}});live=[];timers.forEach(clearTimeout);timers=[];
+function clear(cls,p){run++;if(recNow)recNow.stop();hush();micCb=null;if(mic)try{Promise.resolve(mic.stop()).catch(()=>{})}catch(e){}live.forEach(l=>{try{l.destroy()}catch(e){}});live=[];timers.forEach(clearTimeout);timers=[];
  app.className=cls;app.innerHTML=`<div class="box"><svg class="art" viewBox="0 0 760 600" aria-hidden="true" focusable="false">${land(p)}<g id="back"></g><g id="plot"></g><g id="minty"></g><g id="air"></g></svg><div class="ui"></div></div>`;return $('.ui')}
 function el(p,tag,cls,html){const e=document.createElement(tag);e.className=cls;if(tag==='button')e.type='button';if(html!=null)e.innerHTML=html;p.appendChild(e);return e}
 function cheer(n=24){const c=['#F2B63D','#E4572E','#3E8A3A','#F48BA8','#FFF3CF','#3F9FC6'];let s='';for(let i=0;i<n;i++)s+=`<g transform="translate(${230+Math.random()*300} ${70+Math.random()*110})"><path class="g-leaf" style="--dx:${Math.random()*120-60}px;--dy:${220+Math.random()*160}px;--r:${Math.random()*720-360}deg;animation-delay:${Math.random()*.5}s" d="M0-8C8-6 8 5 0 9-8 5-8-6 0-8Z" fill="${c[i%6]}"/></g>`;const a=$('#air');a.innerHTML=C.reducedMotion()?'':s;setTimeout(()=>{if(a.isConnected)a.innerHTML=''},3000);const m=$('.mi');if(m){m.classList.remove('g-hop');void m.getBoundingClientRect();m.classList.add('g-hop')}pop(600);setTimeout(pop,130,800)}
@@ -107,9 +131,10 @@ function find(w){const s=stage(w,'g-find');put(PARCEL,'g-bob');s.talk(`Find ${w.
   onDone(){c.hidden=true;put(A.A[w.w],'g-pop',1.2);cheer(14);play('w_'+w.w);const r=run;later(()=>r===run&&speak(w,w.w,'w_'+w.w,'c_say','Now you say it.',()=>order(w)),1500)}}));fit(c)}
 const MIC='<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="17" y="4" width="14" height="25" rx="7" fill="currentColor"/><path d="M10 22c0 18 28 18 28 0M24 36v8M16 44h16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>';
 /* he speaks. With a microphone the page listens; without one, Papa does */
-function speak(w,text,clip,lead,head,done,free,scene){const s=stage(w,'g-speak'),rec=st(w.w);if(scene)put(scene,'',.94);else put(A.A[w.w],'g-bob',1.2);
+function speak(w,text,clip,lead,head,done,free,scene,extra){const s=stage(w,'g-speak'),rec=st(w.w);if(scene)put(scene,'',.94);else put(A.A[w.w],'g-bob',1.2);
  s.talk(head,clip);play(lead,clip);
- const box=el(s.u,'div','speak','');el(box,'div','say',esc(text));let tries=0,busy=false,got='',timer=0,over=false;const r=run;
+ if(canRec)return echo(w,text,clip,head,done,free,s,extra);
+ const box=el(s.u,'div','speak','');el(box,'div','say',esc(text));if(extra)later(()=>extra(box),0);let tries=0,busy=false,got='',timer=0,over=false;const r=run;
  const finish=c=>{if(over||r!==run)return;over=true;rec.said++;save();cheer(12);play(c).then(()=>r===run&&setTimeout(()=>r===run&&done(),250))};
  const hand=el(box,'button','said main','I said it!');hand.onclick=()=>finish('c_heard');
  if(!mic)return;
@@ -123,6 +148,29 @@ function speak(w,text,clip,lead,head,done,free,scene){const s=stage(w,'g-speak')
   micCb=(k,v)=>{if(r!==run||!busy)return;if(k==='part'){part=v||'';if(!got)rec.hear=part;clearTimeout(timer);timer=setTimeout(()=>{got=got||part;judge()},1800)}if(k==='final'){got=(got+' '+(v||'')).trim();clearTimeout(timer);timer=setTimeout(judge,text.length<8?300:1000)}if(k==='state'&&v==='idle')setTimeout(()=>{got=got||part;judge()},300)};
   timer=setTimeout(()=>{got=got||part;judge()},8000);
   Promise.resolve(p).catch(e=>{off();micCb=null;if(e&&(e.code==='not_granted'||/not_granted/.test(String(e.name)+e.message))){mic=null;b.remove();hand.className='said main'}s.talk(head,clip)})}}
+/* say it, hear yourself, hear Minty, then go on */
+function echo(w,text,clip,head,done,free,s,extra){const rec=st(w.w),r=run,box=el(s.u,'div','speak','');let mine=null,got='',tries=0,over=false;
+ const go=()=>{if(over||r!==run)return;over=true;hush();rec.said++;save();cheer(12);done()};
+ const ask=()=>{box.innerHTML='';el(box,'div','say',esc(text));if(canRec){const b=el(box,'button','mic g-glow',MIC);b.setAttribute('aria-label','Tap and speak');b.onclick=()=>recNow?recNow.stop():take(b)}
+  const h=el(box,'button',canRec?'said':'said main','I said it!');h.onclick=()=>{if(recNow)recNow.stop();play('c_heard').then(k=>k&&go())};if(extra)extra(box);return box.querySelector('.mic')};
+ const take=async b=>{hush();got='';b.classList.remove('g-glow');b.classList.add('on');s.talk('Tap Allow, then speak.',clip);
+  if(mic&&BOTH){micCb=(k,v)=>{if(k==='part'&&v)got=v;if(k==='final'&&v)got=v};try{Promise.resolve(mic.start()).catch(()=>{})}catch(e){}}
+  let x=null,no=false;try{x=await record(text.length<8?5000:11000,v=>b.style.setProperty('--lv',Math.round(v*26)+'px'),()=>{s.talk('I am listening...',clip);box.querySelectorAll('.said').forEach(e=>e.hidden=true)})}catch(e){no=true;if(/NotAllowed|Security|NotFound/.test(e&&e.name))canRec=false}
+  if(mic&&BOTH)try{Promise.resolve(mic.stop()).catch(()=>{})}catch(e){}
+  if(r!==run||over)return;
+  if(!x){ask();s.talk(no?esc(head):'Tap, and say it again.',clip);if(!no)play('c_retap');return}
+  mine=x;tries++;rec.ask++;later(review,BOTH&&mic?350:60)};
+ const review=async()=>{const good=got&&match(got,text)>=.6;if(got){rec.last=got.trim().slice(0,80)}save();box.innerHTML='';el(box,'div','say',esc(text));
+  const row=el(box,'div','duo',''),you=el(row,'button','vo',A.SPEAKER+'<span>You</span>'),her=free?null:el(row,'button','vo',A.SPEAKER+'<span>Minty</span>');
+  const lit=e=>[you,her].forEach(q=>q&&q.classList.toggle('on',q===e));
+  const hearYou=async()=>{lit(you);s.talk('This is you!',clip);const k=await playBuf(mine);if(k)lit(null);return k},hearHer=async()=>{lit(her);s.talk('This is Minty.',clip);const k=await play(clip);if(k)lit(null);return k};
+  you.onclick=hearYou;if(her)her.onclick=hearHer;
+  const act=el(box,'div','duo','');act.hidden=true;const ag=el(act,'button','said re',MIC+'<span>Again</span>'),nx=el(act,'button','said main','<span>Next</span>'+A.ARROW);
+  ag.onclick=()=>take(ask());nx.onclick=go;
+  await new Promise(q=>setTimeout(q,250));if(r!==run)return;
+  let k=await hearYou();if(k&&r===run)k=await play(good&&!free?'c_clear':'c_heard');if(k&&!free&&r===run)k=await hearHer();
+  if(r!==run||over||!box.contains(act))return;act.hidden=false;const retry=got&&!good&&!free&&tries<2;(retry?ag:nx).classList.add('g-glow');s.talk(free?'You said it!':'Say it again, or go next.',clip)};
+ ask()}
 function order(w){const s=stage(w,'g-say'),rec=st(w.w),ws=w.first.replace('.','').split(' ');let now=w.first,swaps=0,nx=null;put(A.A[ws[1]],'g-bob',1.1);
  s.talk('Put the words in order.',sid(now));play('c_order',sid(now));s.hear.classList.add('g-glow');const a=el(s.u,'div','g-slots wood',''),t=el(s.u,'div','g-tray','');
  const act=x=>{put(A.scene(x[1],String(x[5]).replace(/\W/g,''),'g-bob'),'g-pop',.94)};
@@ -135,8 +183,8 @@ function order(w){const s=stage(w,'g-say'),rec=st(w.w),ws=w.first.replace('.',''
    pickWord(w.s.length>1?1:5);s.talk('Now change a yellow word!',sid(now));play(sid(now),'c_change')},
   onSwap(text,arr){now=text;swaps++;pop();act(arr);play(sid(now));s.talk('Look! Change it again, or say it.',sid(now));if(!nx)nx=nextBtn(s.u,'Say it',()=>{const x=now.replace('.','').split(' ');rec.s=now;save();speak(w,now,sid(now),'c_whole','Say the whole line.',()=>talk(w),false,A.scene(x[1],x[5],'g-bob'))})}}))}
 function talk(w){const i=PLACES.indexOf(w.place),end=()=>{const x=st(w.w);x.n++;x.d=Date.now();save();home(i,w.w)},r0=()=>speak(w,w.a,'a_'+w.w,'c_tell','You can say:',end,true);
- const u=speak(w,w.q,'q_'+w.w,'c_talk','Let us talk!',()=>{const r=run;play('a_'+w.w).then(k=>k&&r===run&&setTimeout(()=>r===run&&end(),300))},true);
- const h=el($('.speak'),'button','said help','Help me');h.onclick=r0}
+ speak(w,w.q,'q_'+w.w,'c_talk','Let us talk!',()=>{const r=run;s1();play('a_'+w.w).then(k=>k&&r===run&&setTimeout(()=>r===run&&end(),300))},true,null,box=>{const h=el(box,'button','said help','Help me');h.onclick=r0});
+ function s1(){const t=$('.g-text');if(t)t.textContent='Minty says:';const b=$('.speak');if(b)b.innerHTML='<div class="say">'+esc(w.a)+'</div>'}}
 /* any word he wants to make */
 function board(){view='board';const u=clear('board-v',PLACES[at]);const top=el(u,'div','title','Make any word');top.style.right='10px';const bd=el(u,'div','board wood',''),out=el(bd,'output','',''),res=el(bd,'div','res','Tap the letters.'),keys=el(bd,'div','keys',''),row=el(bd,'div','row','');let v='';
  const draw=()=>{out.textContent=v||' '};draw();
@@ -153,7 +201,7 @@ function papa(){hush();const o=document.createElement('div');o.id='papa';documen
  o.innerHTML=`<div><div class="top"><h2>For Papa</h2><button class="b" id="px">Close</button></div><p>${done.length} of ${ALL.length} words are in the village.</p>
 <h3>How to play</h3><ul><li>Do 2 or 3 words a day. One word takes about 2 minutes.</li><li>When Minty asks a question, wait. Let him answer in his own words first.</li><li>If he says one word, say the full line back and let him copy you.</li><li>Use the same line later in the day: "Where is the cat?"</li></ul>
 <h3>Voice</h3>${[['amy','Amy'],['bf_emma','British voice'],['af_heart','American voice']].map(v=>`<button class="b ${S.voice===v[0]?'on':''}" data-v="${v[0]}">${v[1]}</button>`).join('')}<p>Tap one to hear it. The village then uses that voice.</p>
-<h3>Microphone</h3><p>${mic?'It is available here. The page turns his speech into text and checks the words. It can mishear a child, so it never stops him from going on.':'Not available in this app or browser. Here, you listen and he taps "I said it!".'}</p>
+<h3>Microphone</h3><p>${canRec?'After he speaks, the game plays his own voice back, then Minty says it again. His voice is kept only for that moment. It is not saved or sent by this game.'+(mic&&BOTH?' On this computer, the browser also turns his speech into text to check the words, and it may use an online service for that.':' On this device the game does not check his words, so you are the judge.'):mic?'It is available here. The page turns his speech into text and checks the words. It can mishear a child, so it never stops him from going on.':'Not available in this app or browser. Here, you listen and he taps "I said it!".'}</p>
 <h3>His words</h3>${rows?`<table><tr><th>Word</th><th>Built</th><th>Letters that slipped</th><th>Said aloud</th></tr>${rows}</table>`:'<p>Nothing yet. Play one word and it will show here.</p>'}
 <h3>Words he made himself</h3><p>${x.length?x.map(([k,v])=>esc(k)+(v==='ask'?' (not in my list)':'')).join(', '):'None yet.'}</p>
 <h3>Settings</h3><button class="b ${S.open?'on':''}" id="po">${S.open?'All places are open':'Open all places'}</button><button class="b" id="pr">Start the village again</button><p id="pm">A new place opens after 4 words in the one before it.</p></div>`;
