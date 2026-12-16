@@ -108,3 +108,9 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:4px solid
 .vo{min-width:132px;min-height:58px;border-radius:20px;background:#fff;font-size:21px;display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 16px;box-shadow:0 4px 0 rgba(35,64,43,.25)}
 .vo svg{width:30px;height:30px;color:#2F7431}.vo.on{background:#2F7431;color:#fff}.vo.on svg{color:#fff;animation:nudge .6s infinite}
 .duo .said{display:flex;align-items:center;justify-content:center;gap:10px;min-height:62px;min-width:132px;font-size:22px;padding:6px 18px 8px;border-radius:32px}.duo .said svg{width:28px;height:28px}.re svg{color:#D8403A}
+
+.meter{display:flex;align-items:center;gap:10px;background:#fff;color:#8E261B;border-radius:24px;padding:7px 16px;font-size:18px;box-shadow:0 4px 0 rgba(35,64,43,.25);white-space:nowrap}
+.meter .rd{width:15px;height:15px;border-radius:50%;background:#D8403A;animation:recdot 1s infinite}.meter em{font-style:normal;min-width:1ch;font-variant-numeric:tabular-nums}
+.meter .bars{display:flex;align-items:center;gap:3px;height:30px}.meter .bars i{width:5px;height:30px;border-radius:3px;background:#D8403A;transform:scaleY(.12);transition:transform .08s}
+.stop{display:block;width:36px;height:36px;border-radius:8px;background:currentColor}@keyframes recdot{50%{opacity:.2}}
+.full{font-size:15px;color:#23402B;background:#FFF9E8;border-radius:14px;padding:6px 12px;max-width:300px;text-align:center}

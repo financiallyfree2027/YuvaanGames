@@ -45,7 +45,8 @@ const sess=t=>{try{if(navigator.audioSession)navigator.audioSession.type=t}catch
 async function record(max,level,open){const a=audio(),r=run;let st=null,live=true,stopNow=()=>{live=false};const me=recNow={stop:()=>stopNow()};
  const free=()=>{if(st)st.getTracks().forEach(t=>t.stop());st=null;sess('playback');if(recNow===me)recNow=null};
  sess('play-and-record');
- try{st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){free();throw e}
+ /* echo cancelling puts Android in phone-call sound mode, and the replay then comes out very quiet. Nothing plays while he speaks, so it is not needed */
+ try{try{st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:true}})}catch(e){if(/NotAllowed|Security|NotFound/.test(e&&e.name))throw e;st=await navigator.mediaDevices.getUserMedia({audio:true})}}catch(e){free();throw e}
  if(!live||r!==run){free();return null}
  open();
  try{if(a.state!=='running')await a.resume()}catch(e){}
@@ -59,17 +60,20 @@ async function record(max,level,open){const a=audio(),r=run;let st=null,live=tru
    if(s>Math.max(.01,floor*3)){spoke+=dt;quiet=0}else quiet+=dt;if((spoke>120&&quiet>1100)||(spoke<120&&on>6500))end()}});
  pr.onaudioprocess=null;try{src.disconnect();pr.disconnect();mute.disconnect()}catch(e){}
  const blob=await new Promise(ok=>{if(!m||m.state==='inactive')return ok(null);const t=setTimeout(()=>ok(null),1500);m.onstop=()=>{clearTimeout(t);ok(new Blob(bits,{type:m.mimeType||type}))};try{m.stop()}catch(e){ok(null)}});
- free();await new Promise(q=>setTimeout(q,300));if(r!==run)return null;
+ free();await new Promise(q=>setTimeout(q,PHONE?500:300));if(r!==run)return null;
  let x=new Float32Array(pcm.reduce((n,d)=>n+d.length,0)),p0=0,rate=a.sampleRate;pcm.forEach(d=>{x.set(d,p0);p0+=d.length});
  let o=tidy(x,rate);
  if(!o&&blob&&blob.size)try{const raw=await blob.arrayBuffer(),b=await new Promise((y,n)=>{const p=a.decodeAudioData(raw,y,n);if(p&&p.catch)p.catch(n)});o=tidy(b.getChannelData(0),b.sampleRate)}catch(e){}
  recInfo={rate,secs:+(x.length/rate).toFixed(1),top:+x.reduce((n,v)=>Math.max(n,Math.abs(v)),0).toFixed(3),spare:blob?blob.size:0,kept:o?+o.duration.toFixed(1):0};return o}
 let recInfo=null;
+/* a clear sign that it is recording: red dot, seconds, and bars that move with his voice */
+function meter(){const e=document.createElement('div');e.className='meter';e.setAttribute('role','status');e.innerHTML='<i class="rd"></i><b>Recording</b><span class="bars">'+'<i></i>'.repeat(9)+'</span><em>0</em>';const b=[...e.querySelectorAll('.bars i')],h=b.map(()=>0),t=performance.now();
+ e.level=v=>{h.push(v);h.shift();b.forEach((q,i)=>q.style.transform='scaleY('+(.12+.88*Math.min(1,h[i]*1.3)).toFixed(2)+')');e.lastChild.textContent=Math.floor((performance.now()-t)/1000)};return e}
 /* trim the quiet ends and lift a soft voice */
 function tidy(x,rate){const w=Math.round(rate*.02),L=[];let top=0;for(let i=0;i+w<=x.length;i+=w){let s=0;for(let j=i;j<i+w;j++){s+=x[j]*x[j];const q=Math.abs(x[j]);if(q>top)top=q}L.push(Math.sqrt(s/w))}
  const S2=[...L].sort((p,q)=>p-q),base=S2[S2.length>>3]||0,pk=S2[S2.length-1]||0;if(pk<.006||pk<base*2.5)return null;const th=Math.max(.004,base*2,pk*.09),ons=L.filter(v=>v>th).length;if(ons<4)return null;
  let i0=L.findIndex(v=>v>th),i1=L.length-1;while(i1>i0&&L[i1]<=th)i1--;i0=Math.max(0,i0-9)*w;i1=Math.min(x.length,(i1+14)*w);
- const o=ac.createBuffer(1,Math.max(1,i1-i0),rate),y=o.getChannelData(0),k=Math.min(12,.9/top);for(let i=0;i<y.length;i++)y[i]=x[i0+i]*k;return o}
+ const o=ac.createBuffer(1,Math.max(1,i1-i0),rate),y=o.getChannelData(0),on=L.filter(v=>v>th),avg=Math.sqrt(on.reduce((p,v)=>p+v*v,0)/on.length),k=Math.min(40,Math.max(.9/top,.2/avg));for(let i=0;i<y.length;i++){const v=x[i0+i]*k,q=Math.abs(v);y[i]=q<.6?v:Math.sign(v)*(.6+.38*Math.tanh((q-.6)/.38))}return o}
 function wav(b){const x=b.getChannelData(0),v=new DataView(new ArrayBuffer(44+x.length*2)),s=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));s(0,'RIFF');v.setUint32(4,36+x.length*2,true);s(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,b.sampleRate,true);v.setUint32(28,b.sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);s(36,'data');v.setUint32(40,x.length*2,true);x.forEach((q,i)=>v.setInt16(44+i*2,Math.max(-1,Math.min(1,q))*32767,true));return new Blob([v],{type:'audio/wav'})}
 /* play his take; if the sound engine is asleep after the microphone closed, use a plain audio player */
 async function playBuf(b){hush();const me=turn;audio();if(ac.state!=='running')await Promise.race([ac.resume().catch(()=>{}),new Promise(r=>setTimeout(r,700))]);if(me!==turn)return false;
@@ -144,12 +148,14 @@ function find(w){const s=stage(w,'g-find');put(PARCEL,'g-bob');s.talk(`Find ${w.
  live.push(C.choices({el:c,answer:w.w,options:opts.map(o=>({word:o.w,svg:pic(o.w),label:o.w})),
   onMiss(o){wow();st(w.w).pic=(st(w.w).pic||0)+1;save();s.talk(`This is <b>${o}</b>. Find <b>${w.w}</b>`,'f_'+w.w);play('w_'+o,'f_'+w.w)},
   onDone(){c.hidden=true;put(A.A[w.w],'g-pop',1.2);cheer(14);play('w_'+w.w);const r=run;later(()=>r===run&&speak(w,w.w,'w_'+w.w,'c_say','Now you say it.',()=>order(w)),1500)}}));fit(c)}
+const SITE='https://financiallyfree2027.github.io/YuvaanGames/',VER='16 Dec, 7:30 pm';
 const MIC='<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="17" y="4" width="14" height="25" rx="7" fill="currentColor"/><path d="M10 22c0 18 28 18 28 0M24 36v8M16 44h16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>';
 /* he speaks. With a microphone the page listens; without one, Papa does */
 function speak(w,text,clip,lead,head,done,free,scene,extra){const s=stage(w,'g-speak'),rec=st(w.w);if(scene)put(scene,'',.94);else put(A.A[w.w],'g-bob',1.2);
  s.talk(head,clip);play(lead,clip);
  if(canRec)return echo(w,text,clip,head,done,free,s,extra);
  const box=el(s.u,'div','speak','');el(box,'div','say',esc(text));if(extra)later(()=>extra(box),0);let tries=0,busy=false,got='',timer=0,over=false;const r=run;
+ if(window.claude){const n=el(box,'a','full','To record and hear your own voice, open the full game.');n.href=SITE;n.target='_blank';n.rel='noopener'}
  const finish=c=>{if(over||r!==run)return;over=true;rec.said++;save();cheer(12);play(c).then(()=>r===run&&setTimeout(()=>r===run&&done(),250))};
  const hand=el(box,'button','said main','I said it!');hand.onclick=()=>finish('c_heard');
  if(!mic)return;
@@ -164,21 +170,21 @@ function speak(w,text,clip,lead,head,done,free,scene,extra){const s=stage(w,'g-s
   timer=setTimeout(()=>{got=got||part;judge()},8000);
   Promise.resolve(p).catch(e=>{off();micCb=null;if(e&&(e.code==='not_granted'||/not_granted/.test(String(e.name)+e.message))){mic=null;b.remove();hand.className='said main'}s.talk(head,clip)})}}
 /* say it, hear yourself, hear Minty, then go on */
-function echo(w,text,clip,head,done,free,s,extra){const rec=st(w.w),r=run,box=el(s.u,'div','speak','');let mine=null,got='',tries=0,over=false;
+function echo(w,text,clip,head,done,free,s,extra){const rec=st(w.w),r=run,box=el(s.u,'div','speak','');let mine=null,got='',tries=0,over=false,blocked=false;
  const go=()=>{if(over||r!==run)return;over=true;hush();rec.said++;save();cheer(12);done()};
  const ask=()=>{box.innerHTML='';el(box,'div','say',esc(text));if(canRec){const b=el(box,'button','mic g-glow',MIC);b.setAttribute('aria-label','Tap and speak');b.onclick=()=>recNow?recNow.stop():take(b)}
-  const h=el(box,'button',canRec?'said':'said main','I said it!');h.onclick=()=>{if(recNow)recNow.stop();play('c_heard').then(k=>k&&go())};if(extra)extra(box);return box.querySelector('.mic')};
+  const h=el(box,'button',canRec&&!blocked?'said':'said main','I said it!');h.onclick=()=>{if(recNow)recNow.stop();play('c_heard').then(k=>k&&go())};if(extra)extra(box);return box.querySelector('.mic')};
  const take=async b=>{hush();got='';b.classList.remove('g-glow');b.classList.add('on');s.talk('Tap Allow, then speak.',clip);
   if(mic&&BOTH){micCb=(k,v)=>{if(k==='part'&&v)got=v;if(k==='final'&&v)got=v};try{Promise.resolve(mic.start()).catch(()=>{})}catch(e){}}
-  let x=null,no=false;try{x=await record(text.length<8?5000:11000,v=>b.style.setProperty('--lv',Math.round(v*26)+'px'),()=>{s.talk('I am listening...',clip);box.querySelectorAll('.said').forEach(e=>e.hidden=true)})}catch(e){no=true;if(/NotAllowed|Security|NotFound/.test(e&&e.name))canRec=false}
+  let x=null,no=false,mt=null;try{x=await record(text.length<8?5000:11000,v=>{b.style.setProperty('--lv',Math.round(v*26)+'px');mt&&mt.level(v)},()=>{s.talk('Speak now! Tap to stop.',clip);box.querySelectorAll('.said').forEach(e=>e.hidden=true);mt=meter();box.appendChild(mt);b.innerHTML='<i class="stop"></i>'})}catch(e){no=true;blocked=true}
   if(mic&&BOTH)try{Promise.resolve(mic.stop()).catch(()=>{})}catch(e){}
   if(r!==run||over)return;
-  if(!x){ask();s.talk(no?esc(head):'Tap, and say it again.',clip);if(!no)play('c_retap');return}
+  if(!x){ask();s.talk(no?'The microphone is off. Ask Papa to allow it.':'I did not hear you. Come close and say it again.',clip);if(!no)play('c_retap');return}
   mine=x;tries++;rec.ask++;later(review,BOTH&&mic?350:60)};
  const review=async()=>{const good=got&&match(got,text)>=.6;if(got){rec.last=got.trim().slice(0,80)}save();box.innerHTML='';el(box,'div','say',esc(text));
   const row=el(box,'div','duo',''),you=el(row,'button','vo',A.SPEAKER+'<span>You</span>'),her=free?null:el(row,'button','vo',A.SPEAKER+'<span>Minty</span>');
   const lit=e=>[you,her].forEach(q=>q&&q.classList.toggle('on',q===e));
-  const hearYou=async()=>{lit(you);s.talk('This is you!',clip);const k=await playBuf(mine);if(k)lit(null);return k},hearHer=async()=>{lit(her);s.talk('This is Minty.',clip);const k=await play(clip);if(k)lit(null);return k};
+  const hearYou=async()=>{lit(you);s.talk('Listen! This is you!',clip);const k=await playBuf(mine);if(k)lit(null);return k},hearHer=async()=>{lit(her);s.talk('This is Minty.',clip);const k=await play(clip);if(k)lit(null);return k};
   you.onclick=hearYou;if(her)her.onclick=hearHer;
   const act=el(box,'div','duo','');act.hidden=true;const ag=el(act,'button','said re',MIC+'<span>Again</span>'),nx=el(act,'button','said main','<span>Next</span>'+A.ARROW);
   ag.onclick=()=>take(ask());nx.onclick=go;
@@ -216,13 +222,13 @@ function papa(){hush();const o=document.createElement('div');o.id='papa';documen
  o.innerHTML=`<div><div class="top"><h2>For Papa</h2><button class="b" id="px">Close</button></div><p>${done.length} of ${ALL.length} words are in the village.</p>
 <h3>How to play</h3><ul><li>Do 2 or 3 words a day. One word takes about 2 minutes.</li><li>When Minty asks a question, wait. Let him answer in his own words first.</li><li>If he says one word, say the full line back and let him copy you.</li><li>Use the same line later in the day: "Where is the cat?"</li></ul>
 <h3>Voice</h3>${[['amy','Amy'],['bf_emma','British voice'],['af_heart','American voice']].map(v=>`<button class="b ${S.voice===v[0]?'on':''}" data-v="${v[0]}">${v[1]}</button>`).join('')}<p>Tap one to hear it. The village then uses that voice.</p>
-<h3>Microphone</h3><p>${canRec?'After he speaks, the game plays his own voice back, then Minty says it again. His voice is kept only for that moment. It is not saved or sent by this game.'+(mic&&BOTH?' On this computer, the browser also turns his speech into text to check the words, and it may use an online service for that.':' On this device the game does not check his words, so you are the judge.'):mic?'It is available here. The page turns his speech into text and checks the words. It can mishear a child, so it never stops him from going on.':'Not available in this app or browser. Here, you listen and he taps "I said it!".'}</p>
+<h3>Microphone</h3><p>${canRec?'After he speaks, the game plays his own voice back, then Minty says it again. His voice is kept only for that moment. It is not saved or sent by this game.'+(mic&&BOTH?' On this computer, the browser also turns his speech into text to check the words, and it may use an online service for that.':' On this device the game does not check his words, so you are the judge.'):mic?'It is available here. The page turns his speech into text and checks the words. It can mishear a child, so it never stops him from going on.':'Not available in this app or browser. Here, you listen and he taps "I said it!".'}${window.claude?` This copy cannot play his own voice back. For that, open <a href="${SITE}" target="_blank" rel="noopener">the full game</a> in Chrome.`:''}</p>
 ${canRec?'<button class="b" id="pt">Test the microphone</button><p id="pu">Tap, say a word, and you should hear it back.</p>':''}
 <h3>His words</h3>${rows?`<table><tr><th>Word</th><th>Built</th><th>Letters that slipped</th><th>Said aloud</th></tr>${rows}</table>`:'<p>Nothing yet. Play one word and it will show here.</p>'}
 <h3>Words he made himself</h3><p>${x.length?x.map(([k,v])=>esc(k)+(v==='ask'?' (not in my list)':'')).join(', '):'None yet.'}</p>
-<h3>Settings</h3><button class="b ${S.open?'on':''}" id="po">${S.open?'All places are open':'Open all places'}</button><button class="b" id="pr">Start the village again</button><p id="pm">A new place opens after 4 words in the one before it.</p></div>`;
+<h3>Settings</h3><button class="b ${S.open?'on':''}" id="po">${S.open?'All places are open':'Open all places'}</button><button class="b" id="pr">Start the village again</button><p id="pm">A new place opens after 4 words in the one before it.</p><p>Game version: ${VER}</p></div>`;
  $('#px',o).onclick=()=>{o.remove();hush();home(at)};o.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.voice=b.dataset.v;save();draw();play('w_'+ALL[0].w,sid(ALL[0].first))});$('#po',o).onclick=()=>{S.open=!S.open;save();draw()};
- const pt=$('#pt',o);if(pt)pt.onclick=async()=>{const m=$('#pu',o);if(recNow)return recNow.stop();m.textContent='Speak now...';try{const x=await record(5000,()=>{},()=>{}),i=recInfo||{},d=` (${i.secs}s at ${i.rate}, loudest ${i.top}, spare ${i.spare}, kept ${i.kept}s, ${ac&&ac.state})`;if(!x){m.textContent='I could not hear a voice.'+d;return}m.textContent='Playing your voice now.'+d;await playBuf(x);m.textContent='Did you hear yourself? If not, send a screenshot of this line.'+d}catch(e){m.textContent='The microphone did not open: '+(e&&e.name||e)}};
+ const pt=$('#pt',o);if(pt)pt.onclick=async()=>{const m=$('#pu',o);if(recNow)return recNow.stop();m.textContent='Tap Allow if your phone asks.';let mt=null;try{const x=await record(5000,v=>mt&&mt.level(v),()=>{m.textContent='Speak now...';m.appendChild(mt=meter())}),i=recInfo||{},d=` (${i.secs}s at ${i.rate}, loudest ${i.top}, spare ${i.spare}, kept ${i.kept}s, ${ac&&ac.state})`;if(!x){m.textContent='I could not hear a voice.'+d;return}m.textContent='Playing your voice now.'+d;await playBuf(x);m.textContent='Did you hear yourself? If not, send a screenshot of this line.'+d}catch(e){m.textContent='The microphone did not open: '+(e&&e.name||e)}};
  let sure=false;$('#pr',o).onclick=e=>{if(!sure){sure=true;e.target.textContent='Tap again to clear all his words';return}S={e:S.e+1,w:{},x:{},voice:S.voice,vv:2,open:false,t:0};save();at=0;draw()}};draw();$('#px',o).focus()}
 /* fit the scene to the window */
 function size(){const w=innerWidth,h=innerHeight,z=Math.max(.5,Math.min(w/360,h/600,1.6));app.style.zoom=z;app.style.width=w/z+'px';app.style.height=h/z+'px'}
