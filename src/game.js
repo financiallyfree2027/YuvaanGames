@@ -49,19 +49,34 @@ async function record(max,level,open){const a=audio(),r=run;let st=null,live=tru
  if(!live||r!==run){free();return null}
  open();
  try{if(a.state!=='running')await a.resume()}catch(e){}
- const type=['audio/webm;codecs=opus','audio/mp4','audio/webm'].find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}}),m=new MediaRecorder(st,type?{mimeType:type}:undefined),bits=[];
- const src=a.createMediaStreamSource(st),an=a.createAnalyser();an.fftSize=1024;src.connect(an);const d=new Float32Array(1024);let spoke=0,quiet=0,floor=1,t0=performance.now();
- const blob=await new Promise(ok=>{m.ondataavailable=e=>e.data&&e.data.size&&bits.push(e.data);m.onstop=()=>ok(new Blob(bits,{type:m.mimeType||type}));m.onerror=()=>ok(null);m.start();
-  const tick=setInterval(()=>{an.getFloatTimeDomainData(d);let s=0;for(const v of d)s+=v*v;s=Math.sqrt(s/d.length);const on=performance.now()-t0;if(on>120)floor=Math.min(floor,Math.max(s,.002));level(Math.min(1,s*9));
-   if(s>Math.max(.012,floor*3)){spoke++;quiet=0}else quiet+=60;if((spoke>2&&quiet>1100)||on>max||(spoke<3&&on>6500))end()},60);
-  const end=()=>{clearInterval(tick);if(m.state!=='inactive')setTimeout(()=>{try{m.stop()}catch(e){ok(null)}},80)};stopNow=end});
- src.disconnect();free();if(r!==run||!blob||!blob.size)return null;
- const raw=await blob.arrayBuffer();let b;try{b=await new Promise((y,n)=>{const p=a.decodeAudioData(raw,y,n);if(p&&p.catch)p.catch(n)})}catch(e){return null}
- /* trim the quiet ends and lift a soft voice */
- const x=b.getChannelData(0),w=Math.round(b.sampleRate*.02),L=[];let top=0;for(let i=0;i+w<=x.length;i+=w){let s=0;for(let j=i;j<i+w;j++){s+=x[j]*x[j];const q=Math.abs(x[j]);if(q>top)top=q}L.push(Math.sqrt(s/w))}
- const pk=Math.max(0,...L);if(pk<.006||spoke<2)return null;const th=Math.max(.004,pk*.09);let i0=L.findIndex(v=>v>th),i1=L.length-1;while(i1>i0&&L[i1]<=th)i1--;i0=Math.max(0,i0-9)*w;i1=Math.min(x.length,(i1+14)*w);
- const o=a.createBuffer(1,Math.max(1,i1-i0),b.sampleRate),y=o.getChannelData(0),k=Math.min(8,.9/top);for(let i=0;i<y.length;i++)y[i]=x[i0+i]*k;return o}
-async function playBuf(b){hush();const me=turn;audio();await new Promise(r=>{const n=ac.createBufferSource();n.buffer=b;n.connect(ac.destination);n.onended=r;node=n;n.start();setTimeout(r,b.duration*1000+500)});return me===turn}
+ /* raw sound is the main take: no file format to go wrong. A MediaRecorder take is the spare */
+ const types=window.chrome?['audio/webm;codecs=opus','audio/mp4']:['audio/mp4','audio/webm;codecs=opus'],type=types.find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}}),bits=[];let m=null;
+ try{m=new MediaRecorder(st,type?{mimeType:type}:undefined);m.ondataavailable=e=>e.data&&e.data.size&&bits.push(e.data);m.start()}catch(e){m=null}
+ const src=a.createMediaStreamSource(st),pr=a.createScriptProcessor(2048,1,1),mute=a.createGain(),pcm=[];mute.gain.value=0;src.connect(pr);pr.connect(mute);mute.connect(a.destination);
+ let spoke=0,quiet=0,floor=1,t0=performance.now(),last=0;
+ await new Promise(ok=>{let over=false;const end=()=>{if(over)return;over=true;clearTimeout(cap);setTimeout(ok,80)},cap=setTimeout(end,max+400);stopNow=end;
+  pr.onaudioprocess=e=>{const d=new Float32Array(e.inputBuffer.getChannelData(0));pcm.push(d);let s=0;for(const v of d)s+=v*v;s=Math.sqrt(s/d.length);const on=performance.now()-t0,dt=d.length/a.sampleRate*1000;if(on>120)floor=Math.min(floor,Math.max(s,.002));if(on-last>50){last=on;level(Math.min(1,s*9))}
+   if(s>Math.max(.01,floor*3)){spoke+=dt;quiet=0}else quiet+=dt;if((spoke>120&&quiet>1100)||(spoke<120&&on>6500))end()}});
+ pr.onaudioprocess=null;try{src.disconnect();pr.disconnect();mute.disconnect()}catch(e){}
+ const blob=await new Promise(ok=>{if(!m||m.state==='inactive')return ok(null);const t=setTimeout(()=>ok(null),1500);m.onstop=()=>{clearTimeout(t);ok(new Blob(bits,{type:m.mimeType||type}))};try{m.stop()}catch(e){ok(null)}});
+ free();await new Promise(q=>setTimeout(q,300));if(r!==run)return null;
+ let x=new Float32Array(pcm.reduce((n,d)=>n+d.length,0)),p0=0,rate=a.sampleRate;pcm.forEach(d=>{x.set(d,p0);p0+=d.length});
+ let o=tidy(x,rate);
+ if(!o&&blob&&blob.size)try{const raw=await blob.arrayBuffer(),b=await new Promise((y,n)=>{const p=a.decodeAudioData(raw,y,n);if(p&&p.catch)p.catch(n)});o=tidy(b.getChannelData(0),b.sampleRate)}catch(e){}
+ recInfo={rate,secs:+(x.length/rate).toFixed(1),top:+x.reduce((n,v)=>Math.max(n,Math.abs(v)),0).toFixed(3),spare:blob?blob.size:0,kept:o?+o.duration.toFixed(1):0};return o}
+let recInfo=null;
+/* trim the quiet ends and lift a soft voice */
+function tidy(x,rate){const w=Math.round(rate*.02),L=[];let top=0;for(let i=0;i+w<=x.length;i+=w){let s=0;for(let j=i;j<i+w;j++){s+=x[j]*x[j];const q=Math.abs(x[j]);if(q>top)top=q}L.push(Math.sqrt(s/w))}
+ const S2=[...L].sort((p,q)=>p-q),base=S2[S2.length>>3]||0,pk=S2[S2.length-1]||0;if(pk<.006||pk<base*2.5)return null;const th=Math.max(.004,base*2,pk*.09),ons=L.filter(v=>v>th).length;if(ons<4)return null;
+ let i0=L.findIndex(v=>v>th),i1=L.length-1;while(i1>i0&&L[i1]<=th)i1--;i0=Math.max(0,i0-9)*w;i1=Math.min(x.length,(i1+14)*w);
+ const o=ac.createBuffer(1,Math.max(1,i1-i0),rate),y=o.getChannelData(0),k=Math.min(12,.9/top);for(let i=0;i<y.length;i++)y[i]=x[i0+i]*k;return o}
+function wav(b){const x=b.getChannelData(0),v=new DataView(new ArrayBuffer(44+x.length*2)),s=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));s(0,'RIFF');v.setUint32(4,36+x.length*2,true);s(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,b.sampleRate,true);v.setUint32(28,b.sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);s(36,'data');v.setUint32(40,x.length*2,true);x.forEach((q,i)=>v.setInt16(44+i*2,Math.max(-1,Math.min(1,q))*32767,true));return new Blob([v],{type:'audio/wav'})}
+/* play his take; if the sound engine is asleep after the microphone closed, use a plain audio player */
+async function playBuf(b){hush();const me=turn;audio();if(ac.state!=='running')await Promise.race([ac.resume().catch(()=>{}),new Promise(r=>setTimeout(r,700))]);if(me!==turn)return false;
+ const t=ac.currentTime;await new Promise(r=>setTimeout(r,120));if(me!==turn)return false;
+ if(ac.state==='running'&&ac.currentTime>t)await new Promise(r=>{const n=ac.createBufferSource();n.buffer=b;n.connect(ac.destination);n.onended=r;node=n;n.start();setTimeout(r,b.duration*1000+500)});
+ else{const u=URL.createObjectURL(wav(b)),e=new Audio(u);node={stop:()=>e.pause()};await new Promise(r=>{e.onended=e.onerror=r;e.play().catch(r);setTimeout(r,b.duration*1000+800)});setTimeout(()=>URL.revokeObjectURL(u),2000)}
+ return me===turn}
 const SAME={bee:['be','b','bees'],eel:['eal','heel','eels'],feet:['feat','foot'],jeep:['jeeps'],ram:['ramm'],pug:['pugs'],ox:['oxe','oaks'],cash:['cache'],rod:['road'],mat:['matt'],top:['tops'],hen:['hens'],sheep:['sheeps'],seed:['seeds'],cub:['cubs'],pen:['pens'],jet:['jets']};
 const toks=t=>String(t).toLowerCase().replace(/[^a-z ]/g,' ').split(/ +/).filter(Boolean);
 function match(heard,want){const h=toks(heard),w=toks(want).filter((x,i,a)=>a.length===1||!/^(the|a|an|is|are|my|i)$/.test(x));if(!w.length)return 1;return w.filter(x=>h.includes(x)||(SAME[x]||[]).some(y=>h.includes(y))).length/w.length}
@@ -202,10 +217,12 @@ function papa(){hush();const o=document.createElement('div');o.id='papa';documen
 <h3>How to play</h3><ul><li>Do 2 or 3 words a day. One word takes about 2 minutes.</li><li>When Minty asks a question, wait. Let him answer in his own words first.</li><li>If he says one word, say the full line back and let him copy you.</li><li>Use the same line later in the day: "Where is the cat?"</li></ul>
 <h3>Voice</h3>${[['amy','Amy'],['bf_emma','British voice'],['af_heart','American voice']].map(v=>`<button class="b ${S.voice===v[0]?'on':''}" data-v="${v[0]}">${v[1]}</button>`).join('')}<p>Tap one to hear it. The village then uses that voice.</p>
 <h3>Microphone</h3><p>${canRec?'After he speaks, the game plays his own voice back, then Minty says it again. His voice is kept only for that moment. It is not saved or sent by this game.'+(mic&&BOTH?' On this computer, the browser also turns his speech into text to check the words, and it may use an online service for that.':' On this device the game does not check his words, so you are the judge.'):mic?'It is available here. The page turns his speech into text and checks the words. It can mishear a child, so it never stops him from going on.':'Not available in this app or browser. Here, you listen and he taps "I said it!".'}</p>
+${canRec?'<button class="b" id="pt">Test the microphone</button><p id="pu">Tap, say a word, and you should hear it back.</p>':''}
 <h3>His words</h3>${rows?`<table><tr><th>Word</th><th>Built</th><th>Letters that slipped</th><th>Said aloud</th></tr>${rows}</table>`:'<p>Nothing yet. Play one word and it will show here.</p>'}
 <h3>Words he made himself</h3><p>${x.length?x.map(([k,v])=>esc(k)+(v==='ask'?' (not in my list)':'')).join(', '):'None yet.'}</p>
 <h3>Settings</h3><button class="b ${S.open?'on':''}" id="po">${S.open?'All places are open':'Open all places'}</button><button class="b" id="pr">Start the village again</button><p id="pm">A new place opens after 4 words in the one before it.</p></div>`;
  $('#px',o).onclick=()=>{o.remove();hush();home(at)};o.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.voice=b.dataset.v;save();draw();play('w_'+ALL[0].w,sid(ALL[0].first))});$('#po',o).onclick=()=>{S.open=!S.open;save();draw()};
+ const pt=$('#pt',o);if(pt)pt.onclick=async()=>{const m=$('#pu',o);if(recNow)return recNow.stop();m.textContent='Speak now...';try{const x=await record(5000,()=>{},()=>{}),i=recInfo||{},d=` (${i.secs}s at ${i.rate}, loudest ${i.top}, spare ${i.spare}, kept ${i.kept}s, ${ac&&ac.state})`;if(!x){m.textContent='I could not hear a voice.'+d;return}m.textContent='Playing your voice now.'+d;await playBuf(x);m.textContent='Did you hear yourself? If not, send a screenshot of this line.'+d}catch(e){m.textContent='The microphone did not open: '+(e&&e.name||e)}};
  let sure=false;$('#pr',o).onclick=e=>{if(!sure){sure=true;e.target.textContent='Tap again to clear all his words';return}S={e:S.e+1,w:{},x:{},voice:S.voice,vv:2,open:false,t:0};save();at=0;draw()}};draw();$('#px',o).focus()}
 /* fit the scene to the window */
 function size(){const w=innerWidth,h=innerHeight,z=Math.max(.5,Math.min(w/360,h/600,1.6));app.style.zoom=z;app.style.width=w/z+'px';app.style.height=h/z+'px'}
