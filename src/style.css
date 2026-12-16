@@ -114,3 +114,4 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:4px solid
 .meter .bars{display:flex;align-items:center;gap:3px;height:30px}.meter .bars i{width:5px;height:30px;border-radius:3px;background:#D8403A;transform:scaleY(.12);transition:transform .08s}
 .stop{display:block;width:36px;height:36px;border-radius:8px;background:currentColor}@keyframes recdot{50%{opacity:.2}}
 .full{font-size:15px;color:#23402B;background:#FFF9E8;border-radius:14px;padding:6px 12px;max-width:300px;text-align:center}
+.games{position:absolute;z-index:7;left:12px;top:12px;width:56px;height:56px;border-radius:50%;background:#fff;color:#2F7431;display:grid;place-items:center;box-shadow:0 4px 0 rgba(35,64,43,.25)}.games svg{width:32px;height:32px}

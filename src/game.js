@@ -110,7 +110,8 @@ function el(p,tag,cls,html){const e=document.createElement(tag);e.className=cls;
 function cheer(n=24){const c=['#F2B63D','#E4572E','#3E8A3A','#F48BA8','#FFF3CF','#3F9FC6'];let s='';for(let i=0;i<n;i++)s+=`<g transform="translate(${230+Math.random()*300} ${70+Math.random()*110})"><path class="g-leaf" style="--dx:${Math.random()*120-60}px;--dy:${220+Math.random()*160}px;--r:${Math.random()*720-360}deg;animation-delay:${Math.random()*.5}s" d="M0-8C8-6 8 5 0 9-8 5-8-6 0-8Z" fill="${c[i%6]}"/></g>`;const a=$('#air');a.innerHTML=C.reducedMotion()?'':s;setTimeout(()=>{if(a.isConnected)a.innerHTML=''},3000);const m=$('.mi');if(m){m.classList.remove('g-hop');void m.getBoundingClientRect();m.classList.add('g-hop')}pop(600);setTimeout(pop,130,800)}
 const minty=(x,y,s)=>$('#minty').innerHTML=`<g transform="translate(${x} ${y}) scale(${s})"><g class="mi">${A.minti()}</g></g>`;
 function start(){view='start';const u=clear('start',PLACES[0]);u.innerHTML='<h1>Word<br>Village</h1>';minty(380,500,1.5);$('#plot').innerHTML=`<g transform="translate(270 440) scale(.9)">${A.A.cat}</g><g transform="translate(494 440) scale(.9)">${A.A.sheep}</g>`;
- const b=el(u,'button','next g-glow','<span>Play</span>'+A.ARROW);b.onclick=()=>{audio();const i=Math.max(0,PLACES.findIndex((p,i)=>opened(i)&&count(p)<p.words.length));home(i,null,true)}}
+ const b=el(u,'button','next g-glow','<span>Play</span>'+A.ARROW);b.onclick=()=>{audio();const i=Math.max(0,PLACES.findIndex((p,i)=>opened(i)&&count(p)<p.words.length));home(i,null,true)};
+ if(location.pathname.includes('/word-village/')){const h=el(u,'a','games','<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 24 24 8l18 16M12 21v19h24V21" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>');h.href='../';h.setAttribute('aria-label','All games')}}
 function home(i,fresh,hello){view='home';at=i;const p=PLACES[i],n=count(p),u=clear('home',p);load('common');load(p.id);
  const next=p.words.find(w=>!built(w.w));
  el(u,'div','title',`${esc(p.name)}<span aria-label="${n} of ${p.words.length}">${n} / ${p.words.length}</span>`);
@@ -148,14 +149,14 @@ function find(w){const s=stage(w,'g-find');put(PARCEL,'g-bob');s.talk(`Find ${w.
  live.push(C.choices({el:c,answer:w.w,options:opts.map(o=>({word:o.w,svg:pic(o.w),label:o.w})),
   onMiss(o){wow();st(w.w).pic=(st(w.w).pic||0)+1;save();s.talk(`This is <b>${o}</b>. Find <b>${w.w}</b>`,'f_'+w.w);play('w_'+o,'f_'+w.w)},
   onDone(){c.hidden=true;put(A.A[w.w],'g-pop',1.2);cheer(14);play('w_'+w.w);const r=run;later(()=>r===run&&speak(w,w.w,'w_'+w.w,'c_say','Now you say it.',()=>order(w)),1500)}}));fit(c)}
-const SITE='https://financiallyfree2027.github.io/YuvaanGames/',VER='16 Dec, 7:30 pm';
+const SITE='https://financiallyfree2027.github.io/YuvaanGames/',VER='16 Dec, 8 pm';
 const MIC='<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="17" y="4" width="14" height="25" rx="7" fill="currentColor"/><path d="M10 22c0 18 28 18 28 0M24 36v8M16 44h16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>';
 /* he speaks. With a microphone the page listens; without one, Papa does */
 function speak(w,text,clip,lead,head,done,free,scene,extra){const s=stage(w,'g-speak'),rec=st(w.w);if(scene)put(scene,'',.94);else put(A.A[w.w],'g-bob',1.2);
  s.talk(head,clip);play(lead,clip);
  if(canRec)return echo(w,text,clip,head,done,free,s,extra);
  const box=el(s.u,'div','speak','');el(box,'div','say',esc(text));if(extra)later(()=>extra(box),0);let tries=0,busy=false,got='',timer=0,over=false;const r=run;
- if(window.claude){const n=el(box,'a','full','To record and hear your own voice, open the full game.');n.href=SITE;n.target='_blank';n.rel='noopener'}
+ if(window.claude){const n=el(box,'a','full','To record and hear your own voice, open the full game.');n.href=SITE+'word-village/';n.target='_blank';n.rel='noopener'}
  const finish=c=>{if(over||r!==run)return;over=true;rec.said++;save();cheer(12);play(c).then(()=>r===run&&setTimeout(()=>r===run&&done(),250))};
  const hand=el(box,'button','said main','I said it!');hand.onclick=()=>finish('c_heard');
  if(!mic)return;
@@ -222,7 +223,7 @@ function papa(){hush();const o=document.createElement('div');o.id='papa';documen
  o.innerHTML=`<div><div class="top"><h2>For Papa</h2><button class="b" id="px">Close</button></div><p>${done.length} of ${ALL.length} words are in the village.</p>
 <h3>How to play</h3><ul><li>Do 2 or 3 words a day. One word takes about 2 minutes.</li><li>When Minty asks a question, wait. Let him answer in his own words first.</li><li>If he says one word, say the full line back and let him copy you.</li><li>Use the same line later in the day: "Where is the cat?"</li></ul>
 <h3>Voice</h3>${[['amy','Amy'],['bf_emma','British voice'],['af_heart','American voice']].map(v=>`<button class="b ${S.voice===v[0]?'on':''}" data-v="${v[0]}">${v[1]}</button>`).join('')}<p>Tap one to hear it. The village then uses that voice.</p>
-<h3>Microphone</h3><p>${canRec?'After he speaks, the game plays his own voice back, then Minty says it again. His voice is kept only for that moment. It is not saved or sent by this game.'+(mic&&BOTH?' On this computer, the browser also turns his speech into text to check the words, and it may use an online service for that.':' On this device the game does not check his words, so you are the judge.'):mic?'It is available here. The page turns his speech into text and checks the words. It can mishear a child, so it never stops him from going on.':'Not available in this app or browser. Here, you listen and he taps "I said it!".'}${window.claude?` This copy cannot play his own voice back. For that, open <a href="${SITE}" target="_blank" rel="noopener">the full game</a> in Chrome.`:''}</p>
+<h3>Microphone</h3><p>${canRec?'After he speaks, the game plays his own voice back, then Minty says it again. His voice is kept only for that moment. It is not saved or sent by this game.'+(mic&&BOTH?' On this computer, the browser also turns his speech into text to check the words, and it may use an online service for that.':' On this device the game does not check his words, so you are the judge.'):mic?'It is available here. The page turns his speech into text and checks the words. It can mishear a child, so it never stops him from going on.':'Not available in this app or browser. Here, you listen and he taps "I said it!".'}${window.claude?` This copy cannot play his own voice back. For that, open <a href="${SITE}word-village/" target="_blank" rel="noopener">the full game</a> in Chrome.`:''}</p>
 ${canRec?'<button class="b" id="pt">Test the microphone</button><p id="pu">Tap, say a word, and you should hear it back.</p>':''}
 <h3>His words</h3>${rows?`<table><tr><th>Word</th><th>Built</th><th>Letters that slipped</th><th>Said aloud</th></tr>${rows}</table>`:'<p>Nothing yet. Play one word and it will show here.</p>'}
 <h3>Words he made himself</h3><p>${x.length?x.map(([k,v])=>esc(k)+(v==='ask'?' (not in my list)':'')).join(', '):'None yet.'}</p>
